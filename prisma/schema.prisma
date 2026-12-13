@@ -71,6 +71,8 @@ model User {
   reportedTickets               AssetInspectionTicket[] @relation("TicketReporter")
   subprojectPlans               SubprojectPlan[]
   staffs                        Staff[]
+  irrigationSchemes             IrrigationScheme[]
+  schemeVerificationLogs        SchemeVerificationLog[]
 
   @@index([isActive])
 }
@@ -99,6 +101,7 @@ model Province {
   basins                 Basin[]
   subprojectPlans        SubprojectPlan[]
   staffs                 Staff[]
+  irrigationSchemes      IrrigationScheme[]
 
   @@index([sortOrder])
 }
@@ -126,6 +129,7 @@ model District {
   hydraulicStructures    HydraulicStructure[]
   waterUserGroups        WaterUserGroup[]
   subprojectPlans        SubprojectPlan[]
+  irrigationSchemes      IrrigationScheme[]
 
   @@unique([provinceId, name])
 }
@@ -182,6 +186,7 @@ model Commune {
   hydraulicStructures    HydraulicStructure[]
   waterUserGroups        WaterUserGroup[]
   subprojectPlans        SubprojectPlan[]
+  irrigationSchemes      IrrigationScheme[]
 
   @@unique([provinceId, name])
   @@index([districtId])
@@ -952,5 +957,221 @@ model StaffTraining {
   staff Staff @relation(fields: [staffId], references: [id], onDelete: Cascade)
 
   @@index([staffId])
+}
+
+// ============================================================================
+// CNI-IAMS: Cambodia National Irrigation Scheme Inventory & Asset Management
+// ============================================================================
+
+model IrrigationScheme {
+  id                       Int       @id @default(autoincrement())
+  schemeCode               String    @unique // e.g. KHM-IRR-000001
+  // Module 01: Scheme Identification
+  schemeNameKh             String
+  schemeNameEn             String
+  provinceId               Int
+  districtId               Int?
+  communeId                Int?
+  managingDepartment       String?   // e.g. Dept of Irrigated Agriculture / PDWRAM
+  pdwramName               String?
+  ownershipAgency          String?   // State / MOWRAM / PDWRAM / Community
+  operatingAgency          String?   // PDWRAM / FWUC / Operator
+  scale                    String    @default("Medium") // Large (>5000 ha), Medium (200-5000 ha), Small (<200 ha)
+  schemeType               String    @default("Gravity") // Gravity, Pumping, Reservoir, Diversion, Multi-purpose
+  constructionYear         Int?
+  rehabilitationYear       Int?
+  dataStatus               String    @default("Draft") // Draft, Submitted, Verified, Approved
+  submittedAt              DateTime?
+  verifiedAt               DateTime?
+  approvedAt               DateTime?
+
+  // Module 02: Geographical Information (WGS84 / EPSG:4326)
+  latitude                 Float?
+  longitude                Float?
+  elevationM               Float?
+  riverBasin               String?
+  subBasin                 String?
+  commandBoundaryGeoJson   String?   // Optional GeoJSON polygon/coordinates reference
+  gisNotes                 String?
+
+  // Module 03 & 04 Summary Engineering Fields
+  designDischargeM3s       Float?    // m3/s
+  reservoirCapacityM3      Float?    // m3
+  mainCanalLengthKm        Float?    // km
+  secondaryCanalLengthKm   Float?    // km
+  gatesCount               Int?
+  pumpingCapacityM3s       Float?    // m3/s
+  drainageInfrastructure   String?
+
+  // Module 05: Irrigation Service
+  designCommandAreaHa      Float     @default(0)
+  potentialAreaHa          Float     @default(0)
+  wetSeasonIrrigatedHa     Float     @default(0)
+  drySeasonIrrigatedHa     Float     @default(0)
+  actualIrrigatedHa        Float     @default(0)
+  croppingIntensityPct     Float     @default(0)
+  beneficiaryHouseholds    Int       @default(0)
+  mainCrops                String?   // e.g. Rice (Wet & Dry), Vegetables, Maize
+  waterDeliveryReliability String    @default("Medium") // High, Medium, Low
+
+  // Module 06: Operation & Maintenance (FWUC & O&M)
+  schemeOperator           String?
+  fwucStatus               String    @default("Not Established") // Established & Active, Established - Inactive, In Progress, Not Established
+  fwucName                 String?
+  fwucMembersCount         Int?
+  annualOmBudgetUsd        Float?
+  annualOmBudgetKhr        Float?
+  waterFeeCollectionStatus String?   // Active, Partial, None
+  maintenanceArrangements  String?
+
+  // Module 07: Condition Assessment
+  overallCondition         String    @default("Fair") // Good, Fair, Poor, Critical
+  structuralDamageLevel    String    @default("Moderate") // None, Minor, Moderate, Severe
+  sedimentationLevel       String    @default("Moderate") // Low, Moderate, High, Blocked
+  mechElecCondition        String    @default("Fair") // Good, Fair, Poor, Critical, N/A
+  safetyRequirements       String?
+  inspectionNotes          String?
+  lastInspectionDate       DateTime?
+  estimatedRehabCostUsd    Float     @default(0)
+
+  // Module 08: Climate & Resilience
+  floodExposure            String    @default("Medium") // Low, Medium, High, Extreme
+  droughtVulnerability     String    @default("Medium") // Low, Medium, High, Extreme
+  waterAvailabilityTrend   String?   // Stable, Declining, Seasonal Deficit
+  resilienceMeasures       String?
+  emergencyPreparedness    String?   // Yes, Partial, No
+  climateRiskNotes         String?
+
+  // Module 09 & Prioritization Scoring (0-100)
+  economicImportance       String    @default("Medium") // High, Medium, Low
+  implementationReadiness  String    @default("Medium") // High, Medium, Low
+  priorityScore            Float     @default(0)
+  priorityTier             String    @default("Low") // High (70-100), Medium (40-69), Low (<40)
+
+  userId                   Int?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  province         Province                @relation(fields: [provinceId], references: [id])
+  district         District?               @relation(fields: [districtId], references: [id])
+  commune          Commune?                @relation(fields: [communeId], references: [id])
+  user             User?                   @relation(fields: [userId], references: [id])
+  waterSources     SchemeWaterSource[]
+  assets           SchemeAsset[]
+  investments      SchemeInvestment[]
+  performances     SchemePerformance[]
+  verificationLogs SchemeVerificationLog[]
+
+  @@index([provinceId])
+  @@index([districtId])
+  @@index([dataStatus])
+  @@index([overallCondition])
+  @@index([priorityTier])
+}
+
+model SchemeWaterSource {
+  id               Int      @id @default(autoincrement())
+  schemeId         Int
+  sourceType       String   // River, Reservoir, Groundwater, Pumping Station, Diversion Weir, Lake
+  sourceName       String
+  catchmentName    String?
+  designDischarge  Float?   // m3/s
+  storageCapacity  Float?   // m3
+  reliability      String   @default("Seasonal") // Year-round, Seasonal, Intermittent, Scarce
+  notes            String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  scheme IrrigationScheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+
+  @@index([schemeId])
+}
+
+model SchemeAsset {
+  id                 Int       @id @default(autoincrement())
+  schemeId           Int
+  assetCode          String    @unique // e.g. KHM-IRR-000001-AST-001
+  assetName          String
+  assetType          String    // Headworks, Reservoir, Main Canal, Secondary Canal, Gate, Regulator, Pumping Station, Drainage Structure, Spillway, Other
+  dimensionSpec      String?   // e.g. "Length 12.5 km" or "Capacity 5.2 m3/s"
+  lengthKm           Float?
+  capacityValue      Float?
+  capacityUnit       String?   // m3, m3/s, kW, units
+  quantity           Int       @default(1)
+  latitude           Float?
+  longitude          Float?
+  constructionYear   Int?
+  condition          String    @default("Fair") // Good, Fair, Poor, Critical
+  lastInspectionDate DateTime?
+  rehabCostUsd       Float     @default(0)
+  notes              String?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  scheme IrrigationScheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+
+  @@index([schemeId])
+  @@index([assetType])
+  @@index([condition])
+}
+
+model SchemeInvestment {
+  id                    Int      @id @default(autoincrement())
+  schemeId              Int
+  projectTitle          String
+  fundingSource         String   // National Budget, ADB, World Bank, AIIB, JICA, AFD, Other
+  projectStatus         String   @default("Proposed") // Proposed, Feasibility Study, Approved, Ongoing, Completed
+  estimatedCostUsd      Float    @default(0)
+  estimatedCostKhr      Float?
+  exchangeRateDate      String?
+  startYear             Int?
+  endYear               Int?
+  readinessLevel        String   @default("Medium") // High, Medium, Low
+  notes                 String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  scheme IrrigationScheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+
+  @@index([schemeId])
+  @@index([projectStatus])
+}
+
+model SchemePerformance {
+  id                     Int      @id @default(autoincrement())
+  schemeId               Int
+  reportingYear          Int
+  season                 String   // Wet, Dry, Annual
+  actualIrrigatedHa      Float    @default(0)
+  waterDeliveredM3       Float?
+  irrigationEfficiency   Float?   // %
+  agriculturalProdTons   Float?
+  beneficiaryHouseholds  Int?
+  notes                  String?
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  scheme IrrigationScheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+
+  @@index([schemeId])
+  @@index([reportingYear])
+}
+
+model SchemeVerificationLog {
+  id        Int      @id @default(autoincrement())
+  schemeId  Int
+  action    String   // Created, Updated, Submitted, Verified, Approved, Returned
+  fromStatus String?
+  toStatus  String
+  actorName String
+  actorRole String
+  userId    Int?
+  comment   String?
+  createdAt DateTime @default(now())
+
+  scheme IrrigationScheme @relation(fields: [schemeId], references: [id], onDelete: Cascade)
+  user   User?            @relation(fields: [userId], references: [id])
+
+  @@index([schemeId])
 }
 

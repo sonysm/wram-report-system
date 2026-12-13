@@ -103,7 +103,7 @@ export default function Layout({ children }: { children: ReactNode }) {
     {
       href: "/irrigation-systems",
       label: "ប្រព័ន្ធធារាសាស្រ្ត",
-      badge: "Coming Soon",
+      badge: "CNI-IAMS",
       icon: (
         <svg className="h-5 w-5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth="1.75" stroke="currentColor">
           <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 21h16.5M4.5 3h15M5.25 3v18m13.5-18v18M9 6.75h6M9 11.25h6M9 15.75h6" />
