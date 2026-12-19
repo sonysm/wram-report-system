@@ -3,6 +3,14 @@ import prisma from "../../../lib/db";
 import { getActiveAuthPayload } from "../../../lib/requestAuth";
 import { calculateSchemePriorityScore } from "../../../lib/irrigationScoring";
 
+export const config = {
+  api: {
+    bodyParser: {
+      sizeLimit: "10mb",
+    },
+  },
+};
+
 function toFloat(val: any, fallback: number | null = null): number | null {
   if (val === undefined || val === null || val === "") return fallback;
   const n = Number(val);

@@ -1,5 +1,6 @@
 import type { AppProps } from "next/app";
 import { Moul } from "next/font/google";
+import "leaflet/dist/leaflet.css";
 import "../styles/globals.css";
 import { ThemeProvider } from "../lib/theme";
 

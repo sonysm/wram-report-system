@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import {
   ASSET_TYPES,
   CONDITION_RATINGS,
@@ -11,6 +12,21 @@ import {
   calculateSchemePriorityScore,
   evaluateSchemeModuleCompletion,
 } from "../lib/irrigationScoring";
+import {
+  computeGisStats,
+  downloadGeoJsonFile,
+  parseGisFile,
+  parseStoredGeoJson,
+} from "../lib/gisFileParser";
+
+const LeafletGisMap = dynamic(() => import("./LeafletGisMap"), {
+  ssr: false,
+  loading: () => (
+    <div className="h-[300px] w-full rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 flex items-center justify-center text-xs text-slate-500">
+      Loading map preview...
+    </div>
+  ),
+});
 
 interface ProvinceOption {
   id: number;
@@ -48,6 +64,9 @@ export default function IrrigationSchemeModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [parsingGis, setParsingGis] = useState(false);
+  const [gisFitTrigger, setGisFitTrigger] = useState(0);
+  const gisInputRef = useRef<HTMLInputElement | null>(null);
 
   const [form, setForm] = useState<any>({
     schemeCode: "",
@@ -171,6 +190,39 @@ export default function IrrigationSchemeModal({
 
   const livePriority = useMemo(() => calculateSchemePriorityScore(form), [form]);
   const completion = useMemo(() => evaluateSchemeModuleCompletion(form), [form]);
+  const storedGis = useMemo(() => {
+    const fc = parseStoredGeoJson(form.commandBoundaryGeoJson);
+    if (!fc) return null;
+    return { fc, stats: computeGisStats(fc) };
+  }, [form.commandBoundaryGeoJson]);
+
+  const handleUploadGisInModal = async (file: File | null | undefined) => {
+    if (!file) return;
+    setParsingGis(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await parseGisFile(file);
+      setForm((prev: any) => ({
+        ...prev,
+        commandBoundaryGeoJson: JSON.stringify(result.collection),
+        latitude: result.stats.center ? result.stats.center.lat : prev.latitude,
+        longitude: result.stats.center ? result.stats.center.lng : prev.longitude,
+        gisNotes:
+          prev.gisNotes && String(prev.gisNotes).trim() !== ""
+            ? prev.gisNotes
+            : `Imported from ${result.fileName} (${result.sourceFormat}). Features: ${result.stats.totalFeatures}, Area: ${result.stats.totalAreaHa} ha, Length: ${result.stats.totalLengthKm} km.`,
+      }));
+      setGisFitTrigger((n) => n + 1);
+      setNotice(
+        `Loaded "${result.fileName}" (${result.stats.totalFeatures} features, ${result.stats.totalAreaHa.toLocaleString()} ha, ${result.stats.totalLengthKm.toLocaleString()} km). Click "Save Changes" to store permanently.`,
+      );
+    } catch (err: any) {
+      setError(err?.message || "Failed to parse GIS file.");
+    } finally {
+      setParsingGis(false);
+    }
+  };
 
   const updateField = (key: string, value: any) => {
     setForm((prev: any) => ({ ...prev, [key]: value }));
@@ -443,30 +495,117 @@ export default function IrrigationSchemeModal({
 
               {/* MODULE 02: GIS */}
               {activeModule === "gis" && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  <div>
-                    <label className={LABEL_CLS}>Latitude (WGS84 / EPSG:4326)</label>
-                    <input type="number" step="0.0001" className={INPUT_CLS} value={form.latitude} onChange={(e) => updateField("latitude", e.target.value)} placeholder="e.g. 12.9120" />
+                <div className="space-y-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    <div>
+                      <label className={LABEL_CLS}>Latitude (WGS84 / EPSG:4326)</label>
+                      <input type="number" step="0.0001" className={INPUT_CLS} value={form.latitude} onChange={(e) => updateField("latitude", e.target.value)} placeholder="e.g. 12.9120" />
+                    </div>
+                    <div>
+                      <label className={LABEL_CLS}>Longitude (WGS84 / EPSG:4326)</label>
+                      <input type="number" step="0.0001" className={INPUT_CLS} value={form.longitude} onChange={(e) => updateField("longitude", e.target.value)} placeholder="e.g. 103.1850" />
+                    </div>
+                    <div>
+                      <label className={LABEL_CLS}>Elevation (m)</label>
+                      <input type="number" className={INPUT_CLS} value={form.elevationM} onChange={(e) => updateField("elevationM", e.target.value)} />
+                    </div>
+                    <div>
+                      <label className={LABEL_CLS}>River Basin</label>
+                      <input className={INPUT_CLS} value={form.riverBasin || ""} onChange={(e) => updateField("riverBasin", e.target.value)} placeholder="e.g. Sangker River Basin" />
+                    </div>
+                    <div>
+                      <label className={LABEL_CLS}>Sub-Basin</label>
+                      <input className={INPUT_CLS} value={form.subBasin || ""} onChange={(e) => updateField("subBasin", e.target.value)} />
+                    </div>
+                    <div className="sm:col-span-2 lg:col-span-3">
+                      <label className={LABEL_CLS}>Spatial / GIS Notes</label>
+                      <textarea rows={2} className={INPUT_CLS} value={form.gisNotes || ""} onChange={(e) => updateField("gisNotes", e.target.value)} placeholder="GIS layer reference, canal alignment notes, or boundary polygon metadata..." />
+                    </div>
                   </div>
-                  <div>
-                    <label className={LABEL_CLS}>Longitude (WGS84 / EPSG:4326)</label>
-                    <input type="number" step="0.0001" className={INPUT_CLS} value={form.longitude} onChange={(e) => updateField("longitude", e.target.value)} placeholder="e.g. 103.1850" />
-                  </div>
-                  <div>
-                    <label className={LABEL_CLS}>Elevation (m)</label>
-                    <input type="number" className={INPUT_CLS} value={form.elevationM} onChange={(e) => updateField("elevationM", e.target.value)} />
-                  </div>
-                  <div>
-                    <label className={LABEL_CLS}>River Basin</label>
-                    <input className={INPUT_CLS} value={form.riverBasin || ""} onChange={(e) => updateField("riverBasin", e.target.value)} placeholder="e.g. Sangker River Basin" />
-                  </div>
-                  <div>
-                    <label className={LABEL_CLS}>Sub-Basin</label>
-                    <input className={INPUT_CLS} value={form.subBasin || ""} onChange={(e) => updateField("subBasin", e.target.value)} />
-                  </div>
-                  <div className="sm:col-span-2 lg:col-span-3">
-                    <label className={LABEL_CLS}>Command Boundary GeoJSON / Spatial Notes</label>
-                    <textarea rows={3} className={INPUT_CLS} value={form.gisNotes || ""} onChange={(e) => updateField("gisNotes", e.target.value)} placeholder="GIS layer reference, canal alignment notes, or boundary polygon metadata..." />
+
+                  {/* KMZ / KML / GeoJSON Upload & Live Preview */}
+                  <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 space-y-3 bg-slate-50/50 dark:bg-slate-950/30">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                          GIS Boundary File (.kmz / .kml / .geojson)
+                        </h4>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Upload a Google Earth file to draw this scheme&apos;s boundaries, canals, and gates automatically and auto-fill center coordinates.
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          ref={gisInputRef}
+                          type="file"
+                          accept=".kmz,.kml,.geojson,.json"
+                          className="hidden"
+                          onChange={(e) => {
+                            void handleUploadGisInModal(e.target.files?.[0]);
+                            e.target.value = "";
+                          }}
+                        />
+                        <button
+                          type="button"
+                          disabled={parsingGis}
+                          onClick={() => gisInputRef.current?.click()}
+                          className="rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white text-xs font-bold px-3.5 py-2"
+                        >
+                          {parsingGis ? "Reading..." : storedGis ? "Replace GIS File" : "Upload KMZ / KML / GeoJSON"}
+                        </button>
+                        {storedGis && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                downloadGeoJsonFile(
+                                  storedGis.fc,
+                                  `${form.schemeCode || "scheme"}-${form.schemeNameEn || "boundary"}`,
+                                )
+                              }
+                              className="rounded-xl border border-slate-300 dark:border-slate-700 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                            >
+                              Download .geojson
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => updateField("commandBoundaryGeoJson", "")}
+                              className="rounded-xl border border-red-200 dark:border-red-900 px-3 py-2 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40"
+                            >
+                              Remove
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    {storedGis ? (
+                      <div className="space-y-2.5">
+                        <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                          {storedGis.fc.metadata?.sourceFileName && (
+                            <span className="rounded bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-300 px-2 py-0.5">
+                              {storedGis.fc.metadata.sourceFileName}
+                            </span>
+                          )}
+                          <span>Areas: <b>{storedGis.stats.polygonCount}</b></span>
+                          <span>Lines: <b>{storedGis.stats.lineCount}</b></span>
+                          <span>Points: <b>{storedGis.stats.pointCount}</b></span>
+                          <span>Total Area: <b>{storedGis.stats.totalAreaHa.toLocaleString()} ha</b></span>
+                          <span>Total Length: <b>{storedGis.stats.totalLengthKm.toLocaleString()} km</b></span>
+                        </div>
+                        <LeafletGisMap
+                          previewLayer={storedGis.fc}
+                          previewLabel={form.schemeNameEn || form.schemeNameKh}
+                          heightClass="h-[300px]"
+                          showSchemePins={false}
+                          fitTrigger={gisFitTrigger}
+                        />
+                      </div>
+                    ) : (
+                      <div className="rounded-xl border border-dashed border-slate-300 dark:border-slate-700 py-8 text-center text-xs text-slate-500">
+                        No GIS boundary file uploaded yet for this scheme. Click <b>Upload KMZ / KML / GeoJSON</b> above to attach and preview one.
+                      </div>
+                    )}
                   </div>
                 </div>
               )}

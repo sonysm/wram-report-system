@@ -560,7 +560,12 @@ export default function IrrigationInventoryFeature() {
 
       {/* TAB 3: INTERACTIVE GIS MAP */}
       {activeTab === "gis" && (
-        <CambodiaGisMap schemes={schemes} onSelectScheme={openEditModal} />
+        <CambodiaGisMap
+          schemes={schemes}
+          onSelectScheme={openEditModal}
+          authToken={authToken}
+          onSchemesUpdated={() => authToken && void loadData(authToken)}
+        />
       )}
 
       {/* TAB 4: INFRASTRUCTURE ASSET REGISTER */}
